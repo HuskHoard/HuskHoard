@@ -5,6 +5,8 @@ set -euo pipefail
 # HuskHoard <1GB HM-SMR Test Harness
 # Tests: Quick Start, Sequential ZBC Writes, Husk/Recall, Pooling, Replication,
 #        Parquet Export, StreamGate HTTP, Scrub, Drive Loss, and Spare Repack.
+# How to run: chmod +x test_smr_harness.sh
+#             ./test_smr_harness.sh
 # ==============================================================================
 
 # --- Tunables ---
