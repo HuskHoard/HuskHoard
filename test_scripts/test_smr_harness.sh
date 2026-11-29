@@ -3,10 +3,48 @@ set -euo pipefail
 
 # ==============================================================================
 # HuskHoard <1GB HM-SMR Test Harness
+# ==============================================================================
 # Tests: Quick Start, Sequential ZBC Writes, Husk/Recall, Pooling, Replication,
 #        Parquet Export, StreamGate HTTP, Scrub, Drive Loss, and Spare Repack.
-# How to run: chmod +x test_smr_harness.sh
-#             ./test_smr_harness.sh
+#
+# ------------------------------------------------------------------------------
+# PERMISSIONS:
+# ------------------------------------------------------------------------------
+# Make executable:
+#   chmod +x test_smr_harness.sh
+# Remove execute permission (read-only script):
+#   chmod -x test_smr_harness.sh
+#
+# ------------------------------------------------------------------------------
+# RUNNING EXAMPLES:
+# ------------------------------------------------------------------------------
+# 1. Standard run (Defaults: 5 drives, 64MB each, 8MB zones):
+#      sudo ./test_smr_harness.sh
+#
+# 2. Fast/Low-RAM test (5 drives, 32MB each, 4MB zones):
+#      sudo DRIVE_SIZE_MB=32 ZONE_SIZE_MB=4 ./test_smr_harness.sh
+#
+# 3. Custom cluster topology (3 primaries, 2 replicas, 2 spares = 7 drives):
+#      sudo NUM_PRIMARY=3 NUM_REPLICA=2 NUM_SPARE=2 ./test_smr_harness.sh
+#
+# 4. Custom binary path:
+#      sudo BIN="./target/debug/huskhoard" ./test_smr_harness.sh
+#
+# ------------------------------------------------------------------------------
+# HOW TO ERASE / RESET DRIVES:
+# ------------------------------------------------------------------------------
+# A. Completely destroy and remove all virtual scsi_debug drives from RAM:
+#      sudo modprobe -r scsi_debug
+#
+# B. Erase/Reset write pointers on all zones of an HM-SMR drive (/dev/sdX):
+#      sudo blkzone reset /dev/sdX
+#
+# C. Reset write pointers across ALL active scsi_debug HM-SMR drives:
+#      for b in /sys/block/sd*; do
+#        if grep -q "scsi_debug" "$b/device/model" 2>/dev/null; then
+#          sudo blkzone reset "/dev/$(basename "$b")"
+#        fi
+#      done
 # ==============================================================================
 
 # --- Tunables ---
@@ -124,7 +162,6 @@ fi
 # ------------------------------------------------------------------------------
 log "Loading scsi_debug (${TOTAL_DRIVES} virtual HM-SMR drives, ${TOTAL_RAM_MB}MB total RAM)..."
 sudo modprobe scsi_debug \
-  add_host="$TOTAL_DRIVES" \
   per_host_store=1 \
   dev_size_mb="$DRIVE_SIZE_MB" \
   zbc=host-managed \
@@ -132,7 +169,13 @@ sudo modprobe scsi_debug \
   zone_nr_conv="$ZONE_NR_CONV" \
   sector_size="$SECTOR_SIZE"
 
+# scsi_debug initializes with 1 host; dynamically add the remaining hosts via sysfs
+if (( TOTAL_DRIVES > 1 )); then
+  echo $((TOTAL_DRIVES - 1)) | sudo tee /sys/bus/pseudo/drivers/scsi_debug/add_host >/dev/null
+fi
+
 sudo udevadm settle
+DEVS=()
 
 for b in /sys/block/sd*; do
   [[ -e "$b" ]] || continue
