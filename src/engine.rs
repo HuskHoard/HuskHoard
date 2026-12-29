@@ -381,9 +381,19 @@ pub fn archive_file(conn: &Connection, source_path: &str, config: &Arc<HuskConfi
                 params![dev_path], |row| row.get(0)
             ).unwrap_or_default();
 
-            if let Err(e) = sidecar.wake_volume("UNKNOWN", dev_path, &location_hint) {
-                error!("!!Hardware timeout for {}: {}", dev_path, e);
-                sidecar.send_event(json!({"event": "HARDWARE_TIMEOUT", "device": dev_path}));
+            let pre_identity = probe_tape_identity(dev_path);
+            let wake_id = pre_identity
+                .as_ref()
+                .and_then(|id| id.cartridge_serial.as_deref())
+                .unwrap_or("UNKNOWN");
+
+            if let Err(e) = sidecar.wake_volume(wake_id, dev_path, &location_hint) {
+                error!("!!Hardware timeout for {} (Cartridge: {}): {}", dev_path, wake_id, e);
+                sidecar.send_event(json!({
+                    "event": "HARDWARE_TIMEOUT",
+                    "device": dev_path,
+                    "cartridge_serial": wake_id
+                }));
                 return false;
             }
 
@@ -410,7 +420,36 @@ pub fn archive_file(conn: &Connection, source_path: &str, config: &Arc<HuskConfi
                     let mut f2 = std::fs::File::open(dev_path).unwrap();
                     f2.seek(SeekFrom::End(0)).unwrap_or(0)
                 } else if is_char_dev {
-                    12_000_000_000_000
+                    let id = probe_tape_identity_fd(tape.as_raw_fd()).or(pre_identity);
+                    let cap = id.as_ref()
+                        .and_then(|i| i.native_capacity_bytes)
+                        .or_else(|| config.default_tape_capacity_gb.map(|g| g * 1024 * 1024 * 1024))
+                        .unwrap_or(12_000_000_000_000);
+                    if let Some(ref i) = id {
+                        info!(
+                            "[Archiver] Tape {} | Cartridge Serial: {} | Media: {} | Capacity: {}",
+                            dev_path,
+                            i.cartridge_serial.as_deref().unwrap_or("UNKNOWN"),
+                            i.media_generation.as_deref().unwrap_or("UNKNOWN"),
+                            format_bytes(cap)
+                        );
+                    }
+                    if let Some(tel) = probe_tape_telemetry(dev_path) {
+                        if tel.cleaning_required || !tel.tape_alerts.is_empty() {
+                            let codes: Vec<u16> = tel.tape_alerts.iter().map(|a| a.code).collect();
+                            log::warn!(
+                                "!!Tape health warning on '{}' (cleaning_required={}, alerts={:?})",
+                                dev_path, tel.cleaning_required, codes
+                            );
+                            sidecar.send_event(json!({
+                                "event": "TAPE_HEALTH_WARNING",
+                                "device": dev_path,
+                                "cleaning_required": tel.cleaning_required,
+                                "tape_alerts": codes
+                            }));
+                        }
+                    }
+                    cap
                 } else {
                     tape_meta.len()
                 };
