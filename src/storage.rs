@@ -1,10 +1,9 @@
 //storage.rs
 use std::fs::File;
 use std::io::{Seek, SeekFrom, Write};
-use std::os::unix::io::AsRawFd;
 use std::process::{Command, Stdio};
 use std::os::unix::net::UnixStream;
-use crate::hardware::{AlignedBuffer, send_mtio_cmd, MTWEOF};
+use crate::hardware::{AlignedBuffer, flush_and_close_tape};
 use crate::config::ALIGNMENT;
 
 // ---------------------------------------------------------
@@ -109,11 +108,7 @@ impl StorageBackend {
     pub fn close(self) -> std::io::Result<()> {
         match self {
             StorageBackend::Local(f) => f.sync_all(),
-            StorageBackend::Tape(f) => {
-                f.sync_all()?;
-                send_mtio_cmd(f.as_raw_fd(), MTWEOF, 1)?;
-                Ok(())
-            },
+            StorageBackend::Tape(f) => flush_and_close_tape(f),
             StorageBackend::Rclone { mut child, stdin } => {
                 drop(stdin); 
                 let status = child.wait()?; 
