@@ -133,7 +133,7 @@ fn main() {
         }
         Commands::Info { tape_dev } => {
             let target = tape_dev.as_deref().unwrap_or(&config_arc.primary_volumes[0]);
-            print_tape_gauge(target, &config_arc.db_path);
+            print_tape_gauge(target, &config_arc.db_path, Some(&config_arc));
         }
         Commands::Scrub { tape_dev } => {
             let target = tape_dev.as_deref().unwrap_or(&config_arc.primary_volumes[0]);
@@ -174,6 +174,12 @@ fn main() {
             let conn = init_catalog(&config_arc.db_path).expect("Failed to open DB");
             rescan_tape_drives(&conn);
             info!("Hardware rescan complete.");
+        }
+        Commands::Certify { tape_dev, size_gb } => {
+            if let Err(e) = certify_tape(tape_dev, *size_gb, use_direct_io) {
+                error!("Certify failed: {}", e);
+                std::process::exit(1);
+            }
         }
         Commands::Export { format, output } => {
             if format.to_lowercase() == "parquet" {
