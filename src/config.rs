@@ -61,7 +61,10 @@ pub struct HuskConfig {
     pub sidecar_socket_path: Option<String>, 
     pub hot_tier_max_usage_percent: Option<u8>,
     #[serde(default)]
-    pub ignore_processes: Vec<String>, 
+    pub ignore_processes: Vec<String>,
+    /// Fallback capacity in GiB when a tape drive does not answer MAM/Mode Sense.
+    #[serde(default)]
+    pub default_tape_capacity_gb: Option<u64>,
 }
 
 // ---------------------------------------------------------
@@ -253,7 +256,14 @@ pub enum Commands {
         file_path: String,
     },
     /// Rescan hardware to locate moved volumes or inserted Optical Discs
-    Rescan
+    Rescan,
+    /// Certify a tape cartridge by streaming incompressible data and checking SCSI write-error counters
+    Certify {
+        #[arg(long)]
+        tape_dev: String,
+        #[arg(long, default_value = "30")]
+        size_gb: u64,
+    },
 }
 pub fn is_path_excluded(path: &str, config: &Arc<HuskConfig>) -> bool {
     if path.contains(".ustd_catalog.db") || path.contains(".img") {
